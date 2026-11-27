@@ -7,7 +7,12 @@ vi.mock('./certificados.service', async (original) => {
   const real = await original<typeof import('./certificados.service')>();
   return {
     ...real,
-    certificadosService: { progreso: vi.fn(), marcarVista: vi.fn(), emitir: vi.fn() },
+    certificadosService: {
+      progreso: vi.fn(),
+      marcarVista: vi.fn(),
+      emitir: vi.fn(),
+      verificar: vi.fn(),
+    },
   };
 });
 
@@ -15,6 +20,7 @@ import { app } from '../../app';
 import { firmarToken } from '../../core/utils/jwt';
 import { lmsService } from './lms.service';
 import { certificadosService } from './certificados.service';
+import { AppError } from '../../core/errors/AppError';
 
 const cliente = `Bearer ${firmarToken({ userId: 7, email: 'ana@hycon.com', rol: 'CLIENTE' })}`;
 
@@ -180,3 +186,57 @@ describe('progreso y certificado', () => {
     expect(respuesta.status).toBe(400);
   });
 });
+
+describe('GET /api/v1/lms/certificados/:codigo', () => {
+  const certificado = {
+    codigo: 'HY-ABCD1234',
+    nombre: 'Ana Quispe Flores',
+    curso: 'Mejora continua en operaciones',
+    duracionMinutos: 33,
+    emitidoEl: '2026-11-04T12:00:00.000Z',
+  };
+
+  beforeEach(() => {
+    vi.mocked(certificadosService.verificar).mockResolvedValue(certificado);
+  });
+
+  // Quien escanea el QR del papel no tiene cuenta: si pidiera sesion, no servia de nada
+  it('no pide sesion', async () => {
+    const respuesta = await request(app).get('/api/v1/lms/certificados/HY-ABCD1234');
+
+    expect(respuesta.status).toBe(200);
+    expect(respuesta.body.data.certificado).toEqual(certificado);
+  });
+
+  it('pasa el codigo tal cual al servicio', async () => {
+    await request(app).get('/api/v1/lms/certificados/hy-abcd1234');
+
+    expect(certificadosService.verificar).toHaveBeenCalledWith('hy-abcd1234');
+  });
+
+  it('un codigo desconocido responde 404 y no filtra nada', async () => {
+    vi.mocked(certificadosService.verificar).mockRejectedValue(
+      new AppError('No encontramos ningun certificado con ese codigo', 404)
+    );
+
+    const respuesta = await request(app).get('/api/v1/lms/certificados/HY-00000000');
+
+    expect(respuesta.status).toBe(404);
+    expect(respuesta.body.success).toBe(false);
+    expect(respuesta.body.data).toBeUndefined();
+  });
+
+  // Solo lo que ya esta impreso en el papel: ni correo, ni usuario, ni compra
+  it('no devuelve datos de la cuenta de quien lo obtuvo', async () => {
+    const respuesta = await request(app).get('/api/v1/lms/certificados/HY-ABCD1234');
+
+    expect(Object.keys(respuesta.body.data.certificado).sort()).toEqual([
+      'codigo',
+      'curso',
+      'duracionMinutos',
+      'emitidoEl',
+      'nombre',
+    ]);
+  });
+});
+

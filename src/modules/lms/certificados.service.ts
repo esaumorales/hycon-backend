@@ -61,6 +61,12 @@ export interface CertificadoBase {
   issuedAt: Date;
 }
 
+// Lo que hace falta para responder a quien escanea el QR: no se sabe de que
+// curso es hasta encontrar el certificado, asi que viene con el
+export interface CertificadoConCurso extends CertificadoBase {
+  curso: CursoBase;
+}
+
 export interface DependenciasCertificados {
   buscarCurso(uuid: string): Promise<CursoBase | null>;
   comproElCurso(userId: number, courseId: number): Promise<boolean>;
@@ -69,6 +75,8 @@ export interface DependenciasCertificados {
   partesVistas(userId: number, courseId: number): Promise<number[]>;
   marcarVista(userId: number, lessonId: number): Promise<void>;
   certificadoDe(userId: number, courseId: number): Promise<CertificadoBase | null>;
+  // Busqueda publica por el codigo impreso, sin saber de quien es
+  buscarPorCodigo(codigo: string): Promise<CertificadoConCurso | null>;
   emitir(datos: {
     userId: number;
     courseId: number;
@@ -125,11 +133,34 @@ export const dependenciasReales: DependenciasCertificados = {
       select: seleccionCertificado,
     }),
 
+  async buscarPorCodigo(codigo) {
+    const fila = await prisma.certificate.findUnique({
+      where: { certificateCode: codigo },
+      select: {
+        ...seleccionCertificado,
+        course: { select: { courseId: true, name: true, durationMinutes: true } },
+      },
+    });
+    if (!fila) return null;
+
+    const { course, ...certificado } = fila;
+    return { ...certificado, curso: course };
+  },
+
   emitir: (datos) => prisma.certificate.create({ data: datos, select: seleccionCertificado }),
 };
 
 /** Codigo corto que se imprime en el certificado y sirve para ubicarlo. */
 export const codigoDeCertificado = () => `HY-${randomUUID().slice(-8).toUpperCase()}`;
+
+const FORMATO_CODIGO = /^HY-[0-9A-Z]{8}$/;
+
+// Se teclea a mano desde el papel: da igual la caja y los espacios de alrededor
+export const normalizarCodigo = (codigo: string): string => codigo.trim().toUpperCase();
+
+// Un codigo que no existe y uno mal escrito se responden igual: quien verifica
+// no necesita saber cual de las dos cosas fue
+const NO_ENCONTRADO = 'No encontramos ningun certificado con ese codigo';
 
 export const aCertificadoPublico = (
   certificado: CertificadoBase,
@@ -184,6 +215,20 @@ export const crearServicioCertificados = (deps: DependenciasCertificados) => {
   };
 
   return {
+    /**
+     * Comprueba un certificado por su codigo. Es publica: la abre cualquiera que
+     * escanee el QR del papel, sin cuenta. Solo devuelve lo que ya esta impreso.
+     */
+    async verificar(codigo: string): Promise<CertificadoPublico> {
+      const buscado = normalizarCodigo(codigo);
+      if (!FORMATO_CODIGO.test(buscado)) throw new AppError(NO_ENCONTRADO, 404);
+
+      const certificado = await deps.buscarPorCodigo(buscado);
+      if (!certificado) throw new AppError(NO_ENCONTRADO, 404);
+
+      return aCertificadoPublico(certificado, certificado.curso);
+    },
+
     async progreso(cursoUuid: string, userId: number): Promise<ProgresoCurso> {
       const curso = await exigirAcceso(cursoUuid, userId);
       return armarProgreso(curso, cursoUuid, userId);

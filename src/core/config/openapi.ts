@@ -1051,6 +1051,45 @@ export const openApiSpec = {
         },
       },
     },
+    '/lms/certificados/{codigo}': {
+      get: {
+        tags: ['Aprendizaje'],
+        summary: 'Comprueba un certificado por su codigo',
+        description:
+          'Publico, sin sesion: lo abre quien escanea el QR impreso en el certificado. Devuelve solo lo que ya esta en el papel. El codigo se admite en minuscula. Un codigo inexistente y uno mal escrito responden igual, 404. Limitado a 30 consultas por IP cada 15 minutos.',
+        parameters: [
+          {
+            name: 'codigo',
+            in: 'path',
+            required: true,
+            description: 'Codigo impreso en el certificado, por ejemplo HY-ABCD1234',
+            schema: { type: 'string', example: 'HY-ABCD1234' },
+          },
+        ],
+        responses: {
+          '200': sobre(
+            {
+              type: 'object',
+              properties: {
+                certificado: {
+                  type: 'object',
+                  properties: {
+                    codigo: { type: 'string', example: 'HY-ABCD1234' },
+                    nombre: { type: 'string', example: 'Ana Quispe Flores' },
+                    curso: { type: 'string', example: 'Mejora continua en operaciones' },
+                    duracionMinutos: { type: 'integer', nullable: true, example: 33 },
+                    emitidoEl: { type: 'string', format: 'date-time' },
+                  },
+                },
+              },
+            },
+            'El certificado existe'
+          ),
+          '404': error('No encontramos ningun certificado con ese codigo'),
+          '429': error('Demasiadas consultas desde la misma IP'),
+        },
+      },
+    },
     '/lms/mis-cursos': {
       get: {
         tags: ['Aprendizaje'],

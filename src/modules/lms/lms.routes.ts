@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { protect } from '../../core/middlewares/auth.middleware';
 import { validate } from '../../core/middlewares/validate.middleware';
 import { manejar, leerUuid, obtenerUsuarioId } from '../../core/utils/controlador';
@@ -9,6 +10,27 @@ import {
 } from './certificados.service';
 import { lmsService } from './lms.service';
 import { misCursosQuerySchema } from './lms.schema';
+
+// La verificacion es publica: se limita por IP para que nadie pruebe codigos
+// a lo bruto buscando nombres de personas
+const limitePorIp = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: (_req, res) => {
+    res.status(429).json({
+      success: false,
+      error: 'Demasiadas consultas desde tu conexion. Espera unos minutos e intentalo de nuevo',
+    });
+  },
+});
+
+// Quien escanea el QR del certificado llega aqui, sin cuenta
+const verificarCertificado = manejar(async (req, res) => {
+  const certificado = await certificadosService.verificar(String(req.params.codigo ?? ''));
+  res.status(200).json({ success: true, data: { certificado } });
+});
 
 // Los cursos a los que el usuario tiene acceso por haberlos comprado
 const misCursos = manejar(async (req, res) => {
@@ -44,6 +66,7 @@ const emitirCertificado = manejar(async (req, res) => {
 
 const router = Router();
 
+router.get('/certificados/:codigo', limitePorIp, verificarCertificado);
 router.get('/mis-cursos', protect, misCursos);
 router.get('/cursos/:uuid/progreso', protect, progreso);
 router.post('/cursos/:uuid/partes/:leccionUuid/vista', protect, marcarVista);

@@ -35,6 +35,7 @@ const crearDeps = (cambios: Partial<DependenciasCertificados> = {}): Dependencia
   partesVistas: vi.fn().mockResolvedValue([]),
   marcarVista: vi.fn().mockResolvedValue(undefined),
   certificadoDe: vi.fn().mockResolvedValue(null),
+  buscarPorCodigo: vi.fn().mockResolvedValue({ ...certificado, curso }),
   emitir: vi.fn(async (datos) => ({
     certificateCode: datos.certificateCode,
     holderName: datos.holderName,
@@ -226,3 +227,74 @@ describe('codigo del certificado', () => {
     expect(primero).not.toBe(segundo);
   });
 });
+
+describe('verificar un certificado por su codigo', () => {
+  it('devuelve lo mismo que esta impreso en el papel', async () => {
+    const encontrado = await servicio().verificar('HY-ABCD1234');
+
+    expect(encontrado).toEqual({
+      codigo: 'HY-ABCD1234',
+      nombre: 'Ana Quispe Flores',
+      curso: 'Mejora continua en operaciones',
+      duracionMinutos: 33,
+      emitidoEl: '2026-11-04T12:00:00.000Z',
+    });
+  });
+
+  // El codigo se teclea mirando el papel: no se le puede exigir la caja exacta
+  it('acepta el codigo en minuscula y con espacios de sobra', async () => {
+    const buscarPorCodigo = vi.fn().mockResolvedValue({ ...certificado, curso });
+
+    await servicio({ buscarPorCodigo }).verificar('  hy-abcd1234 ');
+
+    expect(buscarPorCodigo).toHaveBeenCalledWith('HY-ABCD1234');
+  });
+
+  it('un codigo que no existe no se encuentra', async () => {
+    const verificar = servicio({ buscarPorCodigo: vi.fn().mockResolvedValue(null) }).verificar(
+      'HY-00000000'
+    );
+
+    await expect(verificar).rejects.toMatchObject({
+      statusCode: 404,
+      message: expect.stringMatching(/ningun certificado/i),
+    });
+  });
+
+  // Nada de consultar la base con cualquier cosa que llegue por la URL
+  it.each(['', 'HY-ABCD', 'ABCD1234', 'HY-ABCD12345', "HY-ABCD12' or 1=1"])(
+    'un codigo mal formado (%s) ni llega a consultarse',
+    async (malo) => {
+      const buscarPorCodigo = vi.fn();
+
+      await expect(servicio({ buscarPorCodigo }).verificar(malo)).rejects.toMatchObject({
+        statusCode: 404,
+      });
+      expect(buscarPorCodigo).not.toHaveBeenCalled();
+    }
+  );
+
+  // Quien verifica no tiene por que saber si fallo el codigo o no existe
+  it('no distingue entre codigo invalido y codigo inexistente', async () => {
+    const inexistente = servicio({ buscarPorCodigo: vi.fn().mockResolvedValue(null) }).verificar(
+      'HY-00000000'
+    );
+    const invalido = servicio().verificar('no-es-un-codigo');
+
+    await expect(inexistente).rejects.toMatchObject({ message: expect.any(String) });
+    await expect(invalido).rejects.toMatchObject({ message: expect.any(String) });
+    await Promise.all([
+      inexistente.catch((fallo: Error) => fallo.message),
+      invalido.catch((fallo: Error) => fallo.message),
+    ]).then(([uno, otro]) => expect(uno).toBe(otro));
+  });
+
+  it('no hace falta cuenta: no se consulta ninguna compra', async () => {
+    const comproElCurso = vi.fn();
+
+    await servicio({ comproElCurso }).verificar('HY-ABCD1234');
+
+    expect(comproElCurso).not.toHaveBeenCalled();
+  });
+});
+
