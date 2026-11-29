@@ -178,8 +178,13 @@ export const aPedidoPublico = (pedido: PedidoBase): PedidoPublico => ({
   })),
 });
 
-// Tarjeta y Yape dejan el pedido cobrado; por WhatsApp queda pendiente de cobro
-const estadoSegunMetodo = (metodo: MetodoPago) => (metodo === 'whatsapp' ? 'pendiente' : 'pagado');
+/**
+ * Todo pedido nace pendiente de cobro, elija lo que elija el navegador. Antes el
+ * metodo decidia el estado: decir "tarjeta" bastaba para quedar pagado sin que
+ * entrara un sol. Solo el servidor puede marcarlo pagado, cuando la pasarela se
+ * lo confirme a el, nunca cuando se lo diga el cliente.
+ */
+const ESTADO_INICIAL = 'pendiente';
 
 export const crearServicioPedidos = (deps: DependenciasPedidos) => ({
   async crear(datos: PedidoInput, userId: number): Promise<PedidoPublico> {
@@ -231,7 +236,7 @@ export const crearServicioPedidos = (deps: DependenciasPedidos) => ({
     const pedido = await deps.crear({
       userId,
       metodoPago: datos.metodoPago,
-      estadoPago: estadoSegunMetodo(datos.metodoPago),
+      estadoPago: ESTADO_INICIAL,
       subtotal: redondear(subtotal),
       descuento: redondear(descuento),
       total: redondear(subtotal - descuento),

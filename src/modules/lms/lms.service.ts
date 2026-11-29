@@ -43,7 +43,7 @@ export interface DependenciasLms {
 export const dependenciasReales: DependenciasLms = {
   async cursosComprados(userId) {
     const lineas = await prisma.orderItem.findMany({
-      where: { itemType: 'course', order: { userId }, course: { isNot: null } },
+      where: { itemType: 'course', order: { userId, paymentStatus: 'pagado' }, course: { isNot: null } },
       select: {
         order: { select: { createdAt: true } },
         course: {

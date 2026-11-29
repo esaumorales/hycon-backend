@@ -97,7 +97,7 @@ export const dependenciasReales: DependenciasCertificados = {
 
   async comproElCurso(userId, courseId) {
     const compra = await prisma.orderItem.findFirst({
-      where: { courseId, order: { userId } },
+      where: { courseId, order: { userId, paymentStatus: 'pagado' } },
       select: { orderItemId: true },
     });
     return compra !== null;

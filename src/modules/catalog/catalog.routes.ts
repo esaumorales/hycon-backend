@@ -31,7 +31,7 @@ const soloAdmin = [protect, restrictTo('ADMIN')];
 // Crear, editar y eliminar solo lo puede hacer un ADMIN autenticado.
 router.get('/shipping-agencies', listarAgencias);
 
-router.get('/products', listarProductos);
+router.get('/products', identificar, listarProductos);
 // Antes que /products/:uuid, o "filters" se tomaria por un identificador
 router.get('/products/filters', listarAtributosProductos);
 router.get('/products/:uuid', obtenerProducto);
@@ -39,7 +39,7 @@ router.post('/products', ...soloAdmin, validate(productoSchema), crearProducto);
 router.put('/products/:uuid', ...soloAdmin, validate(productoSchema), actualizarProducto);
 router.delete('/products/:uuid', ...soloAdmin, eliminarProducto);
 
-router.get('/courses', listarCursos);
+router.get('/courses', identificar, listarCursos);
 router.get('/courses/:uuid', obtenerCurso);
 router.post('/courses', ...soloAdmin, validate(cursoSchema), crearCurso);
 router.put('/courses/:uuid', ...soloAdmin, validate(cursoSchema), actualizarCurso);

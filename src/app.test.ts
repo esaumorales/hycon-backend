@@ -53,17 +53,44 @@ beforeEach(() => {
 
 describe('GET /api/v1/catalog', () => {
   it('lista productos paginados sin sesion y pasa los filtros de la URL', async () => {
-    const respuesta = await request(app).get(
-      '/api/v1/catalog/products?estado=todos&pagina=2&porPagina=6'
-    );
+    const respuesta = await request(app).get('/api/v1/catalog/products?pagina=2&porPagina=6');
 
     expect(respuesta.status).toBe(200);
     expect(respuesta.body.data).toEqual({ productos: [], paginacion });
     expect(catalogService.listarProductos).toHaveBeenCalledWith({
-      estado: 'todos',
+      estado: 'active',
       pagina: 2,
       porPagina: 6,
     });
+  });
+
+  // Lo retirado del catalogo es solo para el panel: antes bastaba pedirlo por la URL
+  it.each(['inactive', 'todos'])('un visitante que pide estado=%s solo ve lo activo', async (estado) => {
+    await request(app).get(`/api/v1/catalog/products?estado=${estado}`);
+
+    expect(catalogService.listarProductos).toHaveBeenLastCalledWith(
+      expect.objectContaining({ estado: 'active' })
+    );
+  });
+
+  it('un cliente autenticado tampoco ve lo retirado', async () => {
+    await request(app)
+      .get('/api/v1/catalog/products?estado=todos')
+      .set('Authorization', tokenCliente);
+
+    expect(catalogService.listarProductos).toHaveBeenLastCalledWith(
+      expect.objectContaining({ estado: 'active' })
+    );
+  });
+
+  it('un ADMIN si puede pedir lo retirado, que es lo que gestiona', async () => {
+    await request(app)
+      .get('/api/v1/catalog/products?estado=todos')
+      .set('Authorization', tokenAdmin);
+
+    expect(catalogService.listarProductos).toHaveBeenLastCalledWith(
+      expect.objectContaining({ estado: 'todos' })
+    );
   });
 
   it('un parametro basura no rompe el listado', async () => {
@@ -302,7 +329,9 @@ describe('Filtros HTTP del catálogo', () => {
     expect(catalogService.listarProductos).toHaveBeenLastCalledWith(expect.objectContaining({ buscar: 'Caja', precioMin: 0, precioMax: 100, stock: 'disponible', orden: 'precio-asc' }));
   });
   it('propaga duración y búsqueda al listado de cursos', async () => {
-    const r = await request(app).get('/api/v1/catalog/courses?estado=inactive&buscar=Logistica&duracionMax=120');
+    const r = await request(app)
+      .get('/api/v1/catalog/courses?estado=inactive&buscar=Logistica&duracionMax=120')
+      .set('Authorization', tokenAdmin);
     expect(r.status).toBe(200);
     expect(catalogService.listarCursos).toHaveBeenLastCalledWith(expect.objectContaining({ estado: 'inactive', buscar: 'Logistica', duracionMax: 120 }));
   });

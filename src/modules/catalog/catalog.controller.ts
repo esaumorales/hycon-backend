@@ -12,7 +12,11 @@ import type { LeccionInput, OrdenLeccionesInput } from './lecciones.schema';
 const leerListado = (req: Request) => {
   const resultado = listadoQuerySchema.safeParse(req.query);
   if (!resultado.success) throw new AppError(resultado.error.issues[0].message, 400);
-  return resultado.data;
+
+  // Lo oculto es solo para el panel. El estado lo pedia cualquiera por la URL, asi
+  // que un visitante veia los productos y cursos retirados del catalogo.
+  const esAdmin = req.usuario?.rol === 'ADMIN';
+  return { ...resultado.data, estado: esAdmin ? resultado.data.estado : 'active' };
 };
 
 export const listarAgencias = manejar(async (_req, res) => {
