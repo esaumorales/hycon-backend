@@ -2,7 +2,6 @@ import type { Request, Response, NextFunction } from 'express';
 import { ZodError } from 'zod';
 import { AppError, ErrorDemasiadosIntentos } from '../errors/AppError';
 import { comoAppError, SEGUNDOS_REINTENTO } from '../errors/errores-prisma';
-import { env } from '../config/env';
 
 export const errorHandler = (
   err: Error,
@@ -12,8 +11,6 @@ export const errorHandler = (
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   _next: NextFunction
 ) => {
-  const esDesarrollo = env.NODE_ENV === 'development';
-
   if (err instanceof ErrorDemasiadosIntentos) {
     res.setHeader('Retry-After', String(err.reintentarEnSegundos));
     res.status(429).json({
@@ -49,20 +46,19 @@ export const errorHandler = (
   }
 
   if (err instanceof AppError) {
-    res.status(err.statusCode).json({
-      success: false,
-      error: err.message,
-      stack: esDesarrollo ? err.stack : undefined,
-    });
+    res.status(err.statusCode).json({ success: false, error: err.message });
     return;
   }
 
-  // Errores no previstos: se registran completos en el servidor, pero fuera de
-  // desarrollo el cliente solo recibe un mensaje generico (no se filtran detalles internos)
+  /**
+   * Lo que no estaba previsto se registra entero en el servidor y al cliente le
+   * llega una sola frase. Antes, en desarrollo, salia el mensaje crudo del
+   * driver: rutas del contenedor y trozos del codigo fuente para cualquiera que
+   * llamara a la API. Un despliegue con la variable mal puesta lo publicaba.
+   */
   console.error('Error no controlado:', err);
   res.status(500).json({
     success: false,
-    error: esDesarrollo ? err.message : 'Ocurrio un error interno. Intentalo mas tarde',
-    stack: esDesarrollo ? err.stack : undefined,
+    error: 'Ocurrio un error interno. Intentalo mas tarde',
   });
 };

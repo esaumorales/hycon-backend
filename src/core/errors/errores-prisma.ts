@@ -11,6 +11,12 @@ const RESPUESTAS: Record<string, { estado: number; mensaje: string }> = {
   P1002: { estado: 503, mensaje: 'No hay conexion con la base de datos. Intentalo mas tarde' },
   P1008: { estado: 503, mensaje: 'La consulta tardo demasiado. Intentalo de nuevo' },
   P1017: { estado: 503, mensaje: 'No hay conexion con la base de datos. Intentalo mas tarde' },
+  P1000: { estado: 503, mensaje: 'No hay conexion con la base de datos. Intentalo mas tarde' },
+  P1003: { estado: 503, mensaje: 'No hay conexion con la base de datos. Intentalo mas tarde' },
+  // La base responde pero le faltan las tablas o las columnas: nadie aplico las
+  // migraciones en ese despliegue. Sin esto el fallo acaba en un 500 mudo.
+  P2021: { estado: 503, mensaje: 'La base de datos no esta lista: faltan tablas por crear' },
+  P2022: { estado: 503, mensaje: 'La base de datos no esta al dia: faltan columnas por crear' },
   P2002: { estado: 409, mensaje: 'Ya existe un registro con esos datos' },
   P2003: { estado: 409, mensaje: 'El registro esta en uso por otros datos y no se puede modificar' },
   P2025: { estado: 404, mensaje: 'El registro no existe' },
