@@ -126,6 +126,12 @@ app.use(`${API_PREFIX}/payments`, paymentRoutes);
 app.use(`${API_PREFIX}/lms`, lmsRoutes);
 app.use(`${API_PREFIX}/ergo`, ergoRoutes);
 
+// Una direccion que no existe tambien se contesta como el resto de la API:
+// antes salia el HTML por defecto de Express, que delata el framework
+app.use((_req, res) => {
+  res.status(404).json({ success: false, error: 'La direccion solicitada no existe' });
+});
+
 // Global Error Handler
 app.use(errorHandler);
 

@@ -312,3 +312,37 @@ describe('Filtros HTTP del catálogo', () => {
     expect(catalogService.listarProductos).not.toHaveBeenCalled();
   });
 });
+
+describe('lo que responde la API cuando algo va mal', () => {
+  // Antes salia el HTML por defecto de Express, que ademas delata el framework
+  it('una direccion que no existe responde el mismo sobre que el resto', async () => {
+    const respuesta = await request(app).get('/api/v1/esto-no-existe');
+
+    expect(respuesta.status).toBe(404);
+    expect(respuesta.headers['content-type']).toMatch(/application\/json/);
+    expect(respuesta.body).toEqual({ success: false, error: 'La direccion solicitada no existe' });
+  });
+
+  it('tampoco se escapa con otros metodos', async () => {
+    const respuesta = await request(app).post('/api/v1/esto-no-existe').send({});
+
+    expect(respuesta.status).toBe(404);
+    expect(respuesta.body.success).toBe(false);
+  });
+
+  // Ni rutas del contenedor, ni nombres de archivo, ni pistas del framework
+  it('el cuerpo no delata nada de dentro', async () => {
+    const respuesta = await request(app).get('/api/v1/esto-no-existe');
+
+    expect(JSON.stringify(respuesta.body)).not.toMatch(/Cannot GET|express|\/app\/|\.js:/i);
+  });
+
+  it('una ruta protegida sin sesion responde 401 y una sola frase', async () => {
+    const respuesta = await request(app).get('/api/v1/lms/mis-cursos');
+
+    expect(respuesta.status).toBe(401);
+    expect(typeof respuesta.body.error).toBe('string');
+    expect(respuesta.body.error).not.toMatch(/\/app\/|\.js:/);
+  });
+});
+

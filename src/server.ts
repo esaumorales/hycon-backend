@@ -8,9 +8,10 @@ const server = app.listen(PORT, () => {
   console.log(`Server is running on port ${PORT}`);
 });
 
-// Handle unhandled promise rejections
-process.on('unhandledRejection', async (err: any) => {
-  console.error(`Error: ${err.message}`);
+// Una promesa que falla sin que nadie la atienda deja el proceso en un estado
+// que no se puede dar por bueno: se registra entera y se cierra ordenadamente
+process.on('unhandledRejection', async (fallo: unknown) => {
+  console.error('Promesa rechazada sin capturar:', fallo);
   console.log('Shutting down the server due to Unhandled Promise rejection');
   
   await prisma.$disconnect();
