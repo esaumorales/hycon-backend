@@ -57,6 +57,7 @@ const datosCurso: CursoInput = { name: 'Curso', price: 120, status: 'active' };
 const primeraPagina = { estado: 'active' as const, pagina: 1, porPagina: 6 };
 
 const crearDeps = (sobrescribir: Partial<DependenciasCatalogo> = {}): DependenciasCatalogo => ({
+  atributosProductos: vi.fn().mockResolvedValue({ marca: [], modelo: [], color: [] }),
   listarProductos: vi.fn().mockResolvedValue({ filas: [productoEnBase], total: 1 }),
   obtenerProducto: vi.fn().mockResolvedValue(productoEnBase),
   crearProducto: vi.fn().mockResolvedValue(productoEnBase),
@@ -391,3 +392,32 @@ describe('catalogService de cursos', () => {
     await expect(servicio.eliminarCurso(UUID_CURSO)).rejects.toMatchObject({ statusCode: 409 });
   });
 });
+
+describe('opciones de los filtros del catalogo', () => {
+  // El frontend arma los desplegables de marca, modelo y color con esto
+  it('devuelve los valores que ofrece el almacen', async () => {
+    const atributosProductos = vi.fn().mockResolvedValue({
+      marca: ['Hycon', 'Logitech'],
+      modelo: ['S1'],
+      color: ['Negro', 'Gris'],
+    });
+
+    const atributos = await crearServicioCatalogo(
+      crearDeps({ atributosProductos })
+    ).atributosProductos();
+
+    expect(atributos).toEqual({
+      marca: ['Hycon', 'Logitech'],
+      modelo: ['S1'],
+      color: ['Negro', 'Gris'],
+    });
+  });
+
+  // Un catalogo recien estrenado no tiene por que romper la pantalla
+  it('sin productos devuelve las tres listas vacias', async () => {
+    const atributos = await crearServicioCatalogo(crearDeps()).atributosProductos();
+
+    expect(atributos).toEqual({ marca: [], modelo: [], color: [] });
+  });
+});
+

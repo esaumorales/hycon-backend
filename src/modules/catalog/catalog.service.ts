@@ -30,6 +30,8 @@ export interface DependenciasCatalogo {
   crearProducto(datos: ProductoInput & { ownerId: number }): Promise<ProductoBase>;
   actualizarProducto(uuid: string, datos: ProductoInput): Promise<ResultadoActualizar<ProductoBase>>;
   eliminarProducto(uuid: string): Promise<ResultadoEliminar>;
+  // Valores distintos de marca, modelo y color para armar los filtros del catalogo
+  atributosProductos(): Promise<AtributosProductos>;
 
   listarCursos(consulta: ConsultaListado): Promise<PaginaDe<CursoBase>>;
   obtenerCurso(uuid: string): Promise<CursoBase | null>;
@@ -39,6 +41,13 @@ export interface DependenciasCatalogo {
 
   // Borra del disco una imagen que ya no usa ningun registro
   eliminarImagen(url: string): Promise<unknown>;
+}
+
+/** Lo que se ofrece en los desplegables de filtro del catalogo publico. */
+export interface AtributosProductos {
+  marca: string[];
+  modelo: string[];
+  color: string[];
 }
 
 export interface Listado<T> {
@@ -135,6 +144,27 @@ export const dependenciasReales: DependenciasCatalogo = {
       () => prisma.product.count({ where })
     );
     return { filas: filas as unknown as ProductoBase[], total };
+  },
+
+  async atributosProductos() {
+    // Solo de lo que esta a la venta: no tiene sentido filtrar por una marca
+    // cuyos productos estan todos ocultos
+    const filas = await prisma.product.findMany({
+      where: { status: 'active' },
+      select: { brand: true, model: true, color: true },
+      distinct: ['brand', 'model', 'color'],
+    });
+
+    const distintos = (valores: (string | null)[]) =>
+      [...new Set(valores.filter((valor): valor is string => Boolean(valor?.trim())))].sort((uno, otro) =>
+        uno.localeCompare(otro, 'es')
+      );
+
+    return {
+      marca: distintos(filas.map((fila) => fila.brand)),
+      modelo: distintos(filas.map((fila) => fila.model)),
+      color: distintos(filas.map((fila) => fila.color)),
+    };
   },
 
   obtenerProducto: (uuid) =>
@@ -288,6 +318,9 @@ export const crearServicioCatalogo = (deps: DependenciasCatalogo) => {
   return {
     listarProductos: (consulta: ListadoQuery) =>
       listar(deps.listarProductos, aProductoPublico, consulta),
+
+    /** Opciones de los filtros del catalogo, sacadas de los productos a la venta. */
+    atributosProductos: (): Promise<AtributosProductos> => deps.atributosProductos(),
 
     async obtenerProducto(uuid: string): Promise<ProductoPublico> {
       const producto = await deps.obtenerProducto(uuid);

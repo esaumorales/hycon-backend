@@ -9,6 +9,7 @@ import {
   eliminarCurso,
   eliminarProducto,
   listarAgencias,
+  listarAtributosProductos,
   listarCursos,
   listarProductos,
   obtenerCurso,
@@ -31,6 +32,8 @@ const soloAdmin = [protect, restrictTo('ADMIN')];
 router.get('/shipping-agencies', listarAgencias);
 
 router.get('/products', listarProductos);
+// Antes que /products/:uuid, o "filters" se tomaria por un identificador
+router.get('/products/filters', listarAtributosProductos);
 router.get('/products/:uuid', obtenerProducto);
 router.post('/products', ...soloAdmin, validate(productoSchema), crearProducto);
 router.put('/products/:uuid', ...soloAdmin, validate(productoSchema), actualizarProducto);

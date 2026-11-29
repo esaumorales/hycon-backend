@@ -17,6 +17,7 @@ const { carpetaSubidas } = await vi.hoisted(async () => {
 vi.mock('./modules/catalog/catalog.service', () => ({
   catalogService: {
     listarProductos: vi.fn(),
+    atributosProductos: vi.fn(),
     obtenerProducto: vi.fn(),
     crearProducto: vi.fn(),
     actualizarProducto: vi.fn(),
@@ -343,6 +344,52 @@ describe('lo que responde la API cuando algo va mal', () => {
     expect(respuesta.status).toBe(401);
     expect(typeof respuesta.body.error).toBe('string');
     expect(respuesta.body.error).not.toMatch(/\/app\/|\.js:/);
+  });
+});
+
+describe('filtros del catalogo', () => {
+  // El fallo que lo motivo: /products/filters lo capturaba /products/:uuid,
+  // que validaba "filters" como identificador y respondia 400
+  it('filters no se confunde con un identificador de producto', async () => {
+    vi.mocked(catalogService.atributosProductos).mockResolvedValue({
+      marca: ['Hycon'],
+      modelo: [],
+      color: ['Negro'],
+    });
+
+    const respuesta = await request(app).get('/api/v1/catalog/products/filters');
+
+    expect(respuesta.status).toBe(200);
+    expect(respuesta.body.data.atributos).toEqual({
+      marca: ['Hycon'],
+      modelo: [],
+      color: ['Negro'],
+    });
+    expect(catalogService.obtenerProducto).not.toHaveBeenCalled();
+  });
+
+  it('es publica: la tienda la necesita sin sesion', async () => {
+    vi.mocked(catalogService.atributosProductos).mockResolvedValue({
+      marca: [],
+      modelo: [],
+      color: [],
+    });
+
+    const respuesta = await request(app).get('/api/v1/catalog/products/filters');
+
+    expect(respuesta.status).toBe(200);
+  });
+
+  // Y un identificador de verdad tiene que seguir llegando a su sitio
+  it('un uuid real sigue abriendo la ficha del producto', async () => {
+    vi.mocked(catalogService.obtenerProducto).mockResolvedValue({ name: 'Silla' } as never);
+
+    const respuesta = await request(app).get(
+      '/api/v1/catalog/products/01a0fef2-1910-75b5-af10-2fd8ca5199e5'
+    );
+
+    expect(respuesta.status).toBe(200);
+    expect(catalogService.obtenerProducto).toHaveBeenCalled();
   });
 });
 

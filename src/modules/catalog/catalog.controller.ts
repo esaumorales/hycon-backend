@@ -24,6 +24,12 @@ export const listarProductos = manejar(async (req, res) => {
   res.status(200).json({ success: true, data: { productos: elementos, paginacion } });
 });
 
+// Opciones de los desplegables de filtro del catalogo
+export const listarAtributosProductos = manejar(async (_req, res) => {
+  const atributos = await catalogService.atributosProductos();
+  res.status(200).json({ success: true, data: { atributos } });
+});
+
 export const obtenerProducto = manejar(async (req, res) => {
   const producto = await catalogService.obtenerProducto(leerUuid(req));
   res.status(200).json({ success: true, data: { producto } });
