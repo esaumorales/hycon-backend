@@ -60,6 +60,7 @@ const crearDeps = (cambios: Partial<DependenciasPedidos> = {}): DependenciasPedi
   buscarCursos: vi.fn().mockResolvedValue([curso]),
   crear: vi.fn().mockImplementation(async (datos: PedidoNuevo) => pedidoEnBase(datos)),
   listarDelUsuario: vi.fn().mockResolvedValue({ filas: [], total: 0 }),
+  marcarCobro: vi.fn().mockResolvedValue({ uuid: 'p-1', paymentStatus: 'pagado', subtotal: 10, discount: 0, total: 10, createdAt: new Date('2026-11-29T00:00:00.000Z'), items: [], payments: [] }),
   ...cambios,
 });
 
@@ -310,3 +311,53 @@ describe('codigo del pedido', () => {
     expect(primero).not.toBe(segundo);
   });
 });
+
+describe('marcar el cobro a mano', () => {
+  // Es la unica forma de dar por cobrado algo que se pago por WhatsApp
+  it('marca el pedido como pagado y deja anotado que admin lo hizo', async () => {
+    const deps = crearDeps();
+
+    await crearServicioPedidos(deps).marcarCobro('p-1', { estado: 'pagado' }, 9);
+
+    expect(deps.marcarCobro).toHaveBeenCalledWith('p-1', {
+      estado: 'pagado',
+      anotacion: 'admin:9',
+    });
+  });
+
+  it('guarda la referencia del comprobante cuando la dan', async () => {
+    const deps = crearDeps();
+
+    await crearServicioPedidos(deps).marcarCobro(
+      'p-1',
+      { estado: 'pagado', referencia: 'yape 0098' },
+      9
+    );
+
+    expect(deps.marcarCobro).toHaveBeenCalledWith('p-1', {
+      estado: 'pagado',
+      anotacion: 'admin:9 ref:yape 0098',
+    });
+  });
+
+  // Una marca equivocada regala el curso: tiene que poder deshacerse
+  it('tambien puede devolver un pedido a pendiente', async () => {
+    const deps = crearDeps();
+
+    await crearServicioPedidos(deps).marcarCobro('p-1', { estado: 'pendiente' }, 9);
+
+    expect(deps.marcarCobro).toHaveBeenCalledWith(
+      'p-1',
+      expect.objectContaining({ estado: 'pendiente' })
+    );
+  });
+
+  it('un pedido que no existe es un 404, no un error interno', async () => {
+    const deps = crearDeps({ marcarCobro: vi.fn().mockResolvedValue(null) });
+
+    const intento = crearServicioPedidos(deps).marcarCobro('no-existe', { estado: 'pagado' }, 9);
+
+    await expect(intento).rejects.toMatchObject({ statusCode: 404 });
+  });
+});
+

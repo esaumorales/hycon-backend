@@ -30,6 +30,19 @@ export type MetodoPago = PedidoInput['metodoPago'];
 // Estados en los que puede quedar un pedido al crearse
 export const ESTADOS_PAGO = ['pagado', 'pendiente'] as const;
 
+/**
+ * Lo que un ADMIN puede cambiar a mano del cobro de un pedido. Se admite volver a
+ * pendiente porque una marca equivocada tiene que poder deshacerse: dejar pagado
+ * un pedido que no se cobro regala el curso.
+ */
+export const cobroSchema = z.object({
+  estado: z.enum(ESTADOS_PAGO, { message: 'El estado del cobro no es valido' }),
+  // Numero de operacion, voucher o lo que identifique el cobro fuera del sistema
+  referencia: z.string().trim().max(150, 'La referencia es demasiado larga').optional(),
+});
+
+export type CobroInput = z.infer<typeof cobroSchema>;
+
 // Filtros de "mis compras". Un parametro invalido cae a su valor por defecto
 // por separado, sin invalidar el resto de la consulta.
 export const misPedidosQuerySchema = z

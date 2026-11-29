@@ -4,6 +4,8 @@ import { AppError } from '../../core/errors/AppError';
 import { aPaginacion } from '../catalog/catalog.mapper';
 import type { Listado } from '../catalog/catalog.service';
 import type { PaginaDe } from '../catalog/catalog.types';
+import { ESTADOS_PAGO } from './orders.schema';
+import type { CobroInput } from './orders.schema';
 import type { MetodoPago, MisPedidosQuery, PedidoInput } from './orders.schema';
 import type {
   ArticuloCobrable,
@@ -24,6 +26,14 @@ export interface DependenciasPedidos {
   buscarCursos(uuids: string[]): Promise<ArticuloCobrable[]>;
   crear(datos: PedidoNuevo): Promise<PedidoBase>;
   listarDelUsuario(userId: number, consulta: ConsultaPedidos): Promise<PaginaDe<PedidoBase>>;
+  // Marca el cobro de un pedido. Devuelve null si ese pedido no existe.
+  marcarCobro(uuid: string, datos: MarcaDeCobro): Promise<PedidoBase | null>;
+}
+
+export interface MarcaDeCobro {
+  estado: (typeof ESTADOS_PAGO)[number];
+  // Quien lo marco y con que comprobante, para que un cobro a mano deje rastro
+  anotacion: string;
 }
 
 const aNumero = (valor: { toString(): string }): number => Number(valor.toString());
@@ -89,6 +99,26 @@ export const dependenciasReales: DependenciasPedidos = {
       status: fila.status,
       stock: null,
     }));
+  },
+
+  async marcarCobro(uuid, { estado, anotacion }) {
+    const pedido = await prisma.order.findUnique({ where: { uuid }, select: { orderId: true } });
+    if (!pedido) return null;
+
+    // El pedido y su cobro cuentan lo mismo o no cuentan nada
+    const [actualizado] = await prisma.$transaction([
+      prisma.order.update({
+        where: { orderId: pedido.orderId },
+        data: { paymentStatus: estado },
+        select: seleccionPedido,
+      }),
+      prisma.payment.updateMany({
+        where: { orderId: pedido.orderId },
+        data: { status: estado, transactionId: anotacion },
+      }),
+    ]);
+
+    return actualizado as unknown as PedidoBase;
   },
 
   crear: ({ userId, metodoPago, estadoPago, subtotal, descuento, total, lineas }) =>
@@ -257,6 +287,25 @@ export const crearServicioPedidos = (deps: DependenciasPedidos) => ({
       elementos: filas.map(aPedidoPublico),
       paginacion: aPaginacion(pagina, porPagina, total),
     };
+  },
+
+  /**
+   * Marca el cobro de un pedido a mano. Es la unica forma de dar por cobrado algo
+   * que se pago fuera del sistema, por WhatsApp o transferencia, hasta que haya
+   * pasarela. Queda anotado quien lo marco y con que comprobante.
+   */
+  async marcarCobro(uuid: string, datos: CobroInput, adminId: number): Promise<PedidoPublico> {
+    const referencia = datos.referencia?.trim();
+    const pedido = await deps.marcarCobro(uuid, {
+      estado: datos.estado,
+      anotacion: `admin:${adminId}${referencia ? ` ref:${referencia}` : ''}`,
+    });
+    if (!pedido) throw new AppError('Ese pedido no existe', 404);
+
+    console.log(
+      `[pedidos] ${uuid} marcado ${datos.estado} por el admin ${adminId}${referencia ? ` (${referencia})` : ''}`
+    );
+    return aPedidoPublico(pedido);
   },
 });
 

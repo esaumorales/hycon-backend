@@ -6,6 +6,7 @@ vi.mock('./orders.service', () => ({
   ordersService: {
     crear: vi.fn(),
     listarMios: vi.fn(),
+    marcarCobro: vi.fn(),
   },
 }));
 
@@ -15,6 +16,7 @@ import { AppError } from '../../core/errors/AppError';
 import { ordersService } from './orders.service';
 
 const cliente = `Bearer ${firmarToken({ userId: 7, email: 'ana@hycon.com', rol: 'CLIENTE' })}`;
+const admin = `Bearer ${firmarToken({ userId: 1, email: 'info@hycon.lat', rol: 'ADMIN' })}`;
 const UUID = '7b73989c-0719-4c06-bd1e-8c7ae193a432';
 const cuerpo = {
   metodoPago: 'tarjeta',
@@ -147,3 +149,56 @@ describe('/api/v1/orders', () => {
     expect(respuesta.body.error).toMatch(/solo quedan 2/i);
   });
 });
+
+describe('PUT /api/v1/orders/:uuid/cobro', () => {
+  const UUID = '01a0fef2-19c0-70bf-a4e4-2e1a85443aef';
+
+  beforeEach(() => {
+    vi.mocked(ordersService.marcarCobro).mockResolvedValue({ uuid: UUID } as never);
+  });
+
+  // Quien compra no puede declarar que pago: para eso existia el agujero
+  it('un cliente no puede marcar su propio pedido como pagado', async () => {
+    const respuesta = await request(app)
+      .put(`/api/v1/orders/${UUID}/cobro`)
+      .set('Authorization', cliente)
+      .send({ estado: 'pagado' });
+
+    expect(respuesta.status).toBe(403);
+    expect(ordersService.marcarCobro).not.toHaveBeenCalled();
+  });
+
+  it('sin sesion tampoco', async () => {
+    const respuesta = await request(app)
+      .put(`/api/v1/orders/${UUID}/cobro`)
+      .send({ estado: 'pagado' });
+
+    expect(respuesta.status).toBe(401);
+    expect(ordersService.marcarCobro).not.toHaveBeenCalled();
+  });
+
+  it('un ADMIN si, y le llega quien lo marco', async () => {
+    const respuesta = await request(app)
+      .put(`/api/v1/orders/${UUID}/cobro`)
+      .set('Authorization', admin)
+      .send({ estado: 'pagado', referencia: 'yape 0098' });
+
+    expect(respuesta.status).toBe(200);
+    expect(ordersService.marcarCobro).toHaveBeenCalledWith(
+      UUID,
+      { estado: 'pagado', referencia: 'yape 0098' },
+      1
+    );
+  });
+
+  it('un estado inventado se rechaza antes de llegar al servicio', async () => {
+    const respuesta = await request(app)
+      .put(`/api/v1/orders/${UUID}/cobro`)
+      .set('Authorization', admin)
+      .send({ estado: 'regalado' });
+
+    expect(respuesta.status).toBe(422);
+    expect(ordersService.marcarCobro).not.toHaveBeenCalled();
+  });
+});
+

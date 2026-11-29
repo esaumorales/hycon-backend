@@ -1,8 +1,14 @@
 import { Router } from 'express';
-import { protect } from '../../core/middlewares/auth.middleware';
+import { protect, restrictTo } from '../../core/middlewares/auth.middleware';
 import { validate } from '../../core/middlewares/validate.middleware';
-import { manejar, obtenerUsuarioId } from '../../core/utils/controlador';
-import { misPedidosQuerySchema, pedidoSchema, type PedidoInput } from './orders.schema';
+import { manejar, leerUuid, obtenerUsuarioId } from '../../core/utils/controlador';
+import {
+  cobroSchema,
+  misPedidosQuerySchema,
+  pedidoSchema,
+  type CobroInput,
+  type PedidoInput,
+} from './orders.schema';
 import { ordersService } from './orders.service';
 
 const crear = manejar(async (req, res) => {
@@ -20,9 +26,20 @@ const listarMios = manejar(async (req, res) => {
   res.status(200).json({ success: true, data: { pedidos: elementos, paginacion } });
 });
 
+// Lo que se cobro fuera del sistema lo confirma un ADMIN, nunca quien compra
+const marcarCobro = manejar(async (req, res) => {
+  const pedido = await ordersService.marcarCobro(
+    leerUuid(req),
+    req.body as CobroInput,
+    obtenerUsuarioId(req)
+  );
+  res.status(200).json({ success: true, data: { pedido } });
+});
+
 const router = Router();
 
 router.get('/mios', protect, listarMios);
 router.post('/', protect, validate(pedidoSchema), crear);
+router.put('/:uuid/cobro', protect, restrictTo('ADMIN'), validate(cobroSchema), marcarCobro);
 
 export { router as orderRoutes };
