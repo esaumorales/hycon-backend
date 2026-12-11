@@ -17,6 +17,9 @@ export const registroSchema = z
     password: z.string({ message: 'La contrasena es obligatoria' }),
     phone: z.string().trim().max(30).optional(),
     recordar: z.boolean().default(false),
+    // Version del texto de privacidad que acepto. Sin ella no hay registro:
+    // la Ley 29733 exige consentimiento previo y poder probar cual se dio
+    consentVersion: z.string().trim().min(1, 'Falta la autorizacion de datos personales').max(20),
   })
   // La politica necesita el nombre y el correo para rechazar contrasenas que los contengan
   .superRefine((datos, contexto) => {

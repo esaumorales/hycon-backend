@@ -154,3 +154,10 @@ export type AuthEvent = Prisma.AuthEventModel
  * 
  */
 export type QuoteRequest = Prisma.QuoteRequestModel
+/**
+ * Model Complaint
+ * Hoja del Libro de Reclamaciones virtual. Los campos son los que exige el
+ * Anexo I del Reglamento (D.S. 011-2011-PCM): sin uno de ellos la hoja se
+ * considera no presentada, por eso casi nada es opcional.
+ */
+export type Complaint = Prisma.ComplaintModel

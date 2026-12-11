@@ -55,6 +55,23 @@ export const proveedorPedido = (valor: string | undefined): ProveedorPedido => {
   return 'youtube';
 };
 
+/**
+ * De donde sale la direccion de la tienda. Si no se configura, se toma el primer
+ * origen de CORS que no sea local: un enlace a localhost en el correo de un
+ * cliente no le sirve de nada, y la lista suele empezar por los de desarrollo.
+ */
+const resolverSitio = (configurada: string | undefined, origenes: string | undefined): string => {
+  if (configurada) return configurada.replace(/\/+$/, '');
+
+  const lista = (origenes || '')
+    .split(',')
+    .map((origen) => origen.trim())
+    .filter(Boolean);
+  const publico = lista.find((origen) => !/localhost|127\.0\.0\.1/.test(origen));
+
+  return (publico || lista[0] || 'http://localhost:5173').replace(/\/+$/, '');
+};
+
 export const env = {
   NODE_ENV,
   PORT,
@@ -67,6 +84,9 @@ export const env = {
     .filter(Boolean),
   // Direccion publica del backend: con ella se arman las URLs de las imagenes subidas
   PUBLIC_URL: (process.env.PUBLIC_URL || `http://localhost:${PORT}`).replace(/\/+$/, ''),
+  // Direccion de la tienda, que no es la del backend. La usan los correos para
+  // enlazar y para cargar el logo
+  SITIO_URL: resolverSitio(process.env.SITIO_URL, process.env.CORS_ORIGINS),
   // Carpeta donde se guardan los archivos subidos desde el panel
   UPLOADS_DIR: process.env.UPLOADS_DIR || path.resolve(__dirname, '../../../uploads'),
 
@@ -108,6 +128,9 @@ export const env = {
     remitente: process.env.CORREO_REMITENTE ?? '',
     // Buzon del equipo que atiende las cotizaciones
     avisos: process.env.CORREO_AVISOS ?? '',
+    // Buzon del Libro de Reclamaciones. Va aparte porque es un canal formal:
+    // tiene que ser una direccion de la empresa, no la personal de nadie
+    reclamos: process.env.CORREO_RECLAMOS || process.env.CORREO_AVISOS || '',
   },
 
   // ---- Video de los cursos ----

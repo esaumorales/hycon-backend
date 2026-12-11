@@ -23,6 +23,7 @@ const cuerpo = {
   phone: '902665565',
   email: 'ana@empresa.com',
   evaluaciones: ['levantamiento-cargas'],
+  consentVersion: 'v1',
 };
 
 describe('/api/v1/cotizaciones', () => {

@@ -9,7 +9,10 @@ export interface ConfiguracionCorreo {
 export interface Mensaje {
   para: string;
   asunto: string;
+  // Version en texto. Va siempre, aunque haya html: es lo que leen los clientes
+  // que no pintan html y lo que mira un filtro de spam
   texto: string;
+  html?: string;
   // A donde contesta quien recibe el aviso; sirve para responder al cliente
   responderA?: string;
 }
@@ -45,6 +48,7 @@ export const crearCorreo = (config: ConfiguracionCorreo) => {
             to: [mensaje.para],
             subject: mensaje.asunto,
             text: mensaje.texto,
+            ...(mensaje.html ? { html: mensaje.html } : {}),
             ...(mensaje.responderA ? { reply_to: mensaje.responderA } : {}),
           }),
         });

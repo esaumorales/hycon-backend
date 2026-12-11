@@ -29,6 +29,8 @@ export const cotizacionSchema = z.object({
   evaluaciones: z
     .array(z.enum(CODIGOS_EVALUACION as [string, ...string[]]))
     .min(1, 'Elige al menos una evaluacion'),
+  // Quien cotiza deja sus datos sin tener cuenta: aqui se guarda su consentimiento
+  consentVersion: z.string().trim().min(1, 'Falta la autorizacion de datos personales').max(20),
 });
 
 export type CotizacionInput = z.infer<typeof cotizacionSchema>;
@@ -70,6 +72,7 @@ export interface DependenciasCotizaciones {
     message?: string;
     evaluations: string[];
     total: number;
+    consentVersion: string;
   }): Promise<CotizacionBase>;
   listar(consulta: ConsultaListado): Promise<PaginaDe<CotizacionBase>>;
 }
@@ -151,6 +154,7 @@ export const crearServicioCotizaciones = (
       message: datos.message,
       evaluations: codigos,
       total,
+      consentVersion: datos.consentVersion,
     });
 
     const publica = aCotizacionPublica(guardada);

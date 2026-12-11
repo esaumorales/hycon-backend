@@ -29,14 +29,15 @@ export interface PedidoNuevo {
   descuento: number;
   total: number;
   lineas: LineaNueva[];
+  comprobante: { tipo: string; ruc?: string; razonSocial?: string };
 }
 
 export interface LineaBase {
   itemType: string;
   quantity: number;
   price: DecimalCompatible;
-  product: { name: string } | null;
-  course: { name: string } | null;
+  product: { name: string; images: { imageUrl: string }[] } | null;
+  course: { name: string; thumbnailUrl: string | null } | null;
 }
 
 export interface PedidoBase {
@@ -45,6 +46,9 @@ export interface PedidoBase {
   discount: DecimalCompatible;
   total: DecimalCompatible;
   paymentStatus: string;
+  receiptType: string;
+  taxId: string | null;
+  businessName: string | null;
   createdAt: Date;
   items: LineaBase[];
   payments: Array<{ provider: string }>;
@@ -54,6 +58,7 @@ export interface PedidoBase {
 export interface LineaPublica {
   tipo: string;
   nombre: string;
+  imagen: string | null;
   cantidad: number;
   precio: number;
   total: number;
@@ -69,5 +74,6 @@ export interface PedidoPublico {
   descuento: number;
   total: number;
   createdAt: string;
+  comprobante: { tipo: string; ruc: string | null; razonSocial: string | null };
   items: LineaPublica[];
 }

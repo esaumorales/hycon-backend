@@ -7,6 +7,7 @@ describe('registroSchema', () => {
     lastname: 'Quispe',
     email: 'Ana@Hycon.com',
     password: 'cafe con leche y pan',
+    consentVersion: 'v1',
   };
 
   it('normaliza el correo a minusculas y recorta espacios', () => {

@@ -73,7 +73,8 @@ export const ModelName = {
   FormAnswer: 'FormAnswer',
   Session: 'Session',
   AuthEvent: 'AuthEvent',
-  QuoteRequest: 'QuoteRequest'
+  QuoteRequest: 'QuoteRequest',
+  Complaint: 'Complaint'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -112,6 +113,8 @@ export const UserScalarFieldEnum = {
   avatarUrl: 'avatarUrl',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt',
+  consentAcceptedAt: 'consentAcceptedAt',
+  consentVersion: 'consentVersion',
   failedLoginAttempts: 'failedLoginAttempts',
   lockedUntil: 'lockedUntil',
   lastLoginAt: 'lastLoginAt'
@@ -221,6 +224,9 @@ export const OrderScalarFieldEnum = {
   paymentStatus: 'paymentStatus',
   shippingCompany: 'shippingCompany',
   shippingAddress: 'shippingAddress',
+  receiptType: 'receiptType',
+  taxId: 'taxId',
+  businessName: 'businessName',
   createdAt: 'createdAt'
 } as const
 
@@ -404,10 +410,45 @@ export const QuoteRequestScalarFieldEnum = {
   evaluations: 'evaluations',
   total: 'total',
   status: 'status',
+  consentAcceptedAt: 'consentAcceptedAt',
+  consentVersion: 'consentVersion',
   createdAt: 'createdAt'
 } as const
 
 export type QuoteRequestScalarFieldEnum = (typeof QuoteRequestScalarFieldEnum)[keyof typeof QuoteRequestScalarFieldEnum]
+
+
+export const ComplaintScalarFieldEnum = {
+  complaintId: 'complaintId',
+  uuid: 'uuid',
+  fullName: 'fullName',
+  documentType: 'documentType',
+  documentNumber: 'documentNumber',
+  email: 'email',
+  phone: 'phone',
+  address: 'address',
+  replyBy: 'replyBy',
+  isMinor: 'isMinor',
+  guardianName: 'guardianName',
+  guardianDocument: 'guardianDocument',
+  guardianPhone: 'guardianPhone',
+  guardianEmail: 'guardianEmail',
+  guardianAddress: 'guardianAddress',
+  itemKind: 'itemKind',
+  itemDescription: 'itemDescription',
+  claimedAmount: 'claimedAmount',
+  orderCode: 'orderCode',
+  kind: 'kind',
+  detail: 'detail',
+  request: 'request',
+  status: 'status',
+  answer: 'answer',
+  answeredAt: 'answeredAt',
+  dueAt: 'dueAt',
+  createdAt: 'createdAt'
+} as const
+
+export type ComplaintScalarFieldEnum = (typeof ComplaintScalarFieldEnum)[keyof typeof ComplaintScalarFieldEnum]
 
 
 export const SortOrder = {

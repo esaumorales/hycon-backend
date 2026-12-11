@@ -29,6 +29,7 @@ const datos = {
   phone: '902665565',
   email: 'ana@empresa.com',
   evaluaciones: ['levantamiento-cargas'],
+  consentVersion: 'v1',
 };
 
 describe('catalogo de evaluaciones', () => {

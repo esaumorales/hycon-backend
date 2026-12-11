@@ -22,6 +22,22 @@ export const pedidoSchema = z.object({
     )
     .min(1, 'El pedido no tiene articulos')
     .max(50, 'Demasiados articulos en un mismo pedido'),
+  // Comprobante que pide el cliente. La boleta no necesita nada mas
+  comprobante: z
+    .object({
+      tipo: z.enum(['boleta', 'factura']),
+      ruc: z
+        .string()
+        .trim()
+        .regex(/^\d{11}$/, 'El RUC tiene 11 digitos')
+        .optional(),
+      razonSocial: z.string().trim().min(3, 'Escribe la razon social').max(200).optional(),
+    })
+    .default({ tipo: 'boleta' })
+    // Una factura sin RUC no se puede emitir, asi que se exige al pedirla
+    .refine((c) => c.tipo === 'boleta' || Boolean(c.ruc && c.razonSocial), {
+      message: 'La factura necesita el RUC y la razon social',
+    }),
 });
 
 export type PedidoInput = z.infer<typeof pedidoSchema>;

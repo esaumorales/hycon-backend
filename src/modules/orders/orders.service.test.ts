@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { codigoDePedido, crearServicioPedidos, type DependenciasPedidos } from './orders.service';
 import type { ArticuloCobrable, PedidoBase, PedidoNuevo } from './orders.types';
 import type { MisPedidosQuery, PedidoInput } from './orders.schema';
+import { textoParaElCliente } from './orders.correo';
 
 const UUID_CAJA = '7b73989c-0719-4c06-bd1e-8c7ae193a432';
 const UUID_SILLA = '01a0e08a-6cf7-726e-bf81-60859ae9882b';
@@ -44,6 +45,9 @@ const pedidoEnBase = (datos: PedidoNuevo): PedidoBase => ({
   discount: { toString: () => datos.descuento.toFixed(2) },
   total: { toString: () => datos.total.toFixed(2) },
   paymentStatus: datos.estadoPago,
+  receiptType: datos.comprobante.tipo,
+  taxId: datos.comprobante.ruc ?? null,
+  businessName: datos.comprobante.razonSocial ?? null,
   createdAt: new Date('2026-10-07T12:00:00.000Z'),
   items: datos.lineas.map((linea) => ({
     itemType: linea.tipo === 'producto' ? 'product' : 'course',
@@ -59,15 +63,38 @@ const crearDeps = (cambios: Partial<DependenciasPedidos> = {}): DependenciasPedi
   buscarProductos: vi.fn().mockResolvedValue([caja, silla]),
   buscarCursos: vi.fn().mockResolvedValue([curso]),
   crear: vi.fn().mockImplementation(async (datos: PedidoNuevo) => pedidoEnBase(datos)),
+  buscarCliente: vi.fn().mockResolvedValue({ nombre: 'Ana Quispe', correo: 'ana@empresa.com' }),
   listarDelUsuario: vi.fn().mockResolvedValue({ filas: [], total: 0 }),
-  marcarCobro: vi.fn().mockResolvedValue({ uuid: 'p-1', paymentStatus: 'pagado', subtotal: 10, discount: 0, total: 10, createdAt: new Date('2026-11-29T00:00:00.000Z'), items: [], payments: [] }),
+  marcarCobro: vi.fn().mockResolvedValue({ uuid: 'p-1', paymentStatus: 'pagado', subtotal: 10, discount: 0, total: 10, receiptType: 'boleta', taxId: null, businessName: null, createdAt: new Date('2026-11-29T00:00:00.000Z'), items: [], payments: [] }),
   ...cambios,
 });
 
-const pedido = (items: PedidoInput['items'], metodoPago: PedidoInput['metodoPago'] = 'tarjeta') => ({
+const pedido = (
+  items: PedidoInput['items'],
+  metodoPago: PedidoInput['metodoPago'] = 'tarjeta',
+  comprobante: PedidoInput['comprobante'] = { tipo: 'boleta' }
+) => ({
   metodoPago,
   items,
+  comprobante,
 });
+
+/** Aviso de mentira que apunta lo que se mando, para poder comprobarlo. */
+const crearAviso = () => {
+  const enviados: { codigo: string; correo: string; texto: string }[] = [];
+  return {
+    enviados,
+    aviso: {
+      nuevo: vi.fn(async (pedidoPublico, cliente) => {
+        enviados.push({
+          codigo: pedidoPublico.codigo,
+          correo: cliente.correo,
+          texto: textoParaElCliente(pedidoPublico, cliente.nombre),
+        });
+      }),
+    },
+  };
+};
 
 describe('pedidos: crear', () => {
   it('cobra el precio de la base, no el que manda el navegador', async () => {
@@ -281,6 +308,7 @@ describe('pedidos: mis compras', () => {
       descuento: 12,
       total: 39.8,
       lineas: [{ tipo: 'producto', productId: 3, courseId: null, cantidad: 2, precio: 19.9 }],
+      comprobante: { tipo: 'boleta' },
     });
     const servicio = crearServicioPedidos(
       crearDeps({ listarDelUsuario: vi.fn().mockResolvedValue({ filas: [guardado], total: 1 }) })
@@ -361,3 +389,55 @@ describe('marcar el cobro a mano', () => {
   });
 });
 
+
+describe('constancia del pedido', () => {
+  it('manda al cliente su pedido por correo', async () => {
+    const { aviso, enviados } = crearAviso();
+    const servicio = crearServicioPedidos(crearDeps(), aviso);
+
+    const creado = await servicio.crear(pedido([{ tipo: 'producto', uuid: UUID_CAJA, cantidad: 2 }]), 4);
+
+    expect(enviados).toHaveLength(1);
+    expect(enviados[0].correo).toBe('ana@empresa.com');
+    expect(enviados[0].codigo).toBe(creado.codigo);
+  });
+
+  it('la constancia dice que falta el envio y que no se cobra sin aceptarlo', async () => {
+    const { aviso, enviados } = crearAviso();
+    const servicio = crearServicioPedidos(crearDeps(), aviso);
+
+    await servicio.crear(pedido([{ tipo: 'producto', uuid: UUID_CAJA, cantidad: 1 }]), 4);
+
+    expect(enviados[0].texto).toMatch(/envio todavia no esta incluido/i);
+    expect(enviados[0].texto).toMatch(/no se te cobra hasta que lo aceptes/i);
+  });
+
+  it('un correo caido no tumba el pedido', async () => {
+    const aviso = { nuevo: vi.fn().mockRejectedValue(new Error('Resend fuera de servicio')) };
+    const servicio = crearServicioPedidos(crearDeps(), aviso);
+
+    const creado = await servicio.crear(pedido([{ tipo: 'producto', uuid: UUID_CAJA, cantidad: 1 }]), 4);
+
+    expect(creado.codigo).toMatch(/^PED-/);
+  });
+
+  it('guarda la factura con el RUC y la razon social', async () => {
+    const deps = crearDeps();
+    const servicio = crearServicioPedidos(deps, crearAviso().aviso);
+
+    const creado = await servicio.crear(
+      pedido([{ tipo: 'producto', uuid: UUID_CAJA, cantidad: 1 }], 'whatsapp', {
+        tipo: 'factura',
+        ruc: '20601234567',
+        razonSocial: 'Minera del Sur SAC',
+      }),
+      4
+    );
+
+    expect(creado.comprobante).toEqual({
+      tipo: 'factura',
+      ruc: '20601234567',
+      razonSocial: 'Minera del Sur SAC',
+    });
+  });
+});

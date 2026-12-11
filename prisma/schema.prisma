@@ -34,6 +34,11 @@ model User {
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
+  // Prueba del consentimiento: la Ley 29733 pone la carga en la empresa, asi que
+  // hay que poder decir cuando se acepto y que texto se acepto
+  consentAcceptedAt DateTime? @map("consent_accepted_at")
+  consentVersion    String?   @map("consent_version") @db.VarChar(20)
+
   // Proteccion contra fuerza bruta: intentos fallidos seguidos y bloqueo temporal
   failedLoginAttempts Int       @default(0) @map("failed_login_attempts")
   lockedUntil         DateTime? @map("locked_until")
@@ -185,6 +190,12 @@ model Order {
   paymentStatus   String   @map("payment_status") @db.VarChar(30)
   shippingCompany String?  @map("shipping_company") @db.VarChar(100)
   shippingAddress String?  @map("shipping_address") @db.Text
+
+  // Comprobante que pide el cliente. La factura necesita RUC y razon social;
+  // la boleta no, y por eso los dos campos son opcionales
+  receiptType  String  @default("boleta") @map("receipt_type") @db.VarChar(10)
+  taxId        String? @map("tax_id") @db.VarChar(11)
+  businessName String? @map("business_name") @db.VarChar(200)
   createdAt       DateTime @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [userId])
@@ -432,8 +443,68 @@ model QuoteRequest {
   evaluations String[] @db.VarChar(40)
   total       Decimal  @db.Decimal(10, 2)
   status      String   @default("nuevo") @db.VarChar(20)
+  // Quien pide una cotizacion deja sus datos sin tener cuenta: el consentimiento
+  // se guarda aqui porque no hay usuario donde apuntarlo
+  consentAcceptedAt DateTime @default(now()) @map("consent_accepted_at")
+  consentVersion    String   @map("consent_version") @db.VarChar(20)
   createdAt   DateTime @default(now()) @map("created_at")
 
   @@index([createdAt])
   @@map("quote_requests")
+}
+
+/// Hoja del Libro de Reclamaciones virtual. Los campos son los que exige el
+/// Anexo I del Reglamento (D.S. 011-2011-PCM): sin uno de ellos la hoja se
+/// considera no presentada, por eso casi nada es opcional.
+model Complaint {
+  // Hace de numeracion correlativa: el reglamento la exige y una secuencia de
+  // la base es la unica forma de que no se repita ni se salte
+  complaintId      Int       @id @default(autoincrement()) @map("complaint_id")
+  uuid             String    @unique @default(uuid(7)) @db.Uuid
+
+  // ---- Consumidor reclamante ----
+  fullName         String    @map("full_name") @db.VarChar(160)
+  documentType     String    @map("document_type") @db.VarChar(20)
+  documentNumber   String    @map("document_number") @db.VarChar(20)
+  email            String    @db.VarChar(150)
+  phone            String    @db.VarChar(30)
+  address          String    @db.VarChar(250)
+  // Por donde pidio que le respondan: 'correo' o 'domicilio'
+  replyBy          String    @default("correo") @map("reply_by") @db.VarChar(20)
+
+  // ---- Padre o apoderado, solo si el reclamante es menor de edad ----
+  isMinor          Boolean   @default(false) @map("is_minor")
+  guardianName     String?   @map("guardian_name") @db.VarChar(160)
+  guardianDocument String?   @map("guardian_document") @db.VarChar(20)
+  guardianPhone    String?   @map("guardian_phone") @db.VarChar(30)
+  guardianEmail    String?   @map("guardian_email") @db.VarChar(150)
+  guardianAddress  String?   @map("guardian_address") @db.VarChar(250)
+
+  // ---- Bien contratado ----
+  // 'producto' o 'servicio'
+  itemKind         String    @map("item_kind") @db.VarChar(20)
+  itemDescription  String    @map("item_description") @db.Text
+  claimedAmount    Decimal?  @map("claimed_amount") @db.Decimal(10, 2)
+  // Pedido al que se refiere, si el consumidor lo indica
+  orderCode        String?   @map("order_code") @db.VarChar(40)
+
+  // ---- Reclamo o queja ----
+  // 'reclamo' (disconformidad con el bien) o 'queja' (malestar por la atencion)
+  kind             String    @db.VarChar(20)
+  detail           String    @db.Text
+  request          String    @db.Text
+
+  // ---- Respuesta del proveedor ----
+  status           String    @default("pendiente") @db.VarChar(20)
+  answer           String?   @db.Text
+  answeredAt       DateTime? @map("answered_at")
+  // Vence a los 15 dias habiles (Ley 31435). Se guarda calculado para que el
+  // plazo no cambie si manana se cambia la regla
+  dueAt            DateTime  @map("due_at")
+
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([status])
+  @@map("complaints")
 }

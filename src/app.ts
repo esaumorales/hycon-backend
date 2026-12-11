@@ -25,6 +25,7 @@ import { uploadRoutes } from './modules/uploads/uploads.routes';
 import { mediaRoutes } from './modules/media/media.routes';
 import { postsRoutes } from './modules/posts/posts.routes';
 import { cotizacionesRoutes } from './modules/cotizaciones/cotizaciones.routes';
+import { reclamosRoutes } from './modules/reclamos/reclamos.routes';
 import { RUTA_PUBLICA_UPLOADS } from './modules/uploads/uploads.service';
 
 const app: Application = express();
@@ -122,6 +123,7 @@ app.use(`${API_PREFIX}/posts`, postsRoutes);
 app.use(`${API_PREFIX}/cart`, cartRoutes);
 app.use(`${API_PREFIX}/orders`, orderRoutes);
 app.use(`${API_PREFIX}/cotizaciones`, cotizacionesRoutes);
+app.use(`${API_PREFIX}/reclamos`, reclamosRoutes);
 app.use(`${API_PREFIX}/payments`, paymentRoutes);
 app.use(`${API_PREFIX}/lms`, lmsRoutes);
 app.use(`${API_PREFIX}/ergo`, ergoRoutes);

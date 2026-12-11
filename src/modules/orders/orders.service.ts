@@ -1,4 +1,10 @@
 import { prisma } from '../../core/database/prisma';
+import { env } from '../../core/config/env';
+import { correo } from '../../core/correo/correo.service';
+import { crearAvisoPedidos, type AvisoPedido } from './orders.correo';
+
+// El numero que se le da al cliente para coordinar; el mismo que sale en la web
+const TELEFONO_CONTACTO = '987 704 197';
 import { listarConTotal } from '../../core/database/consultas';
 import { AppError } from '../../core/errors/AppError';
 import { aPaginacion } from '../catalog/catalog.mapper';
@@ -25,6 +31,7 @@ export interface DependenciasPedidos {
   buscarProductos(uuids: string[]): Promise<ArticuloCobrable[]>;
   buscarCursos(uuids: string[]): Promise<ArticuloCobrable[]>;
   crear(datos: PedidoNuevo): Promise<PedidoBase>;
+  buscarCliente(userId: number): Promise<{ nombre: string; correo: string } | null>;
   listarDelUsuario(userId: number, consulta: ConsultaPedidos): Promise<PaginaDe<PedidoBase>>;
   // Marca el cobro de un pedido. Devuelve null si ese pedido no existe.
   marcarCobro(uuid: string, datos: MarcaDeCobro): Promise<PedidoBase | null>;
@@ -47,14 +54,23 @@ const seleccionPedido = {
   discount: true,
   total: true,
   paymentStatus: true,
+  receiptType: true,
+  taxId: true,
+  businessName: true,
   createdAt: true,
   items: {
     select: {
       itemType: true,
       quantity: true,
       price: true,
-      product: { select: { name: true } },
-      course: { select: { name: true } },
+      // Una miniatura por linea para el correo; la marcada manda, si no la primera
+      product: {
+        select: {
+          name: true,
+          images: { select: { imageUrl: true }, orderBy: { isThumbnail: 'desc' }, take: 1 },
+        },
+      },
+      course: { select: { name: true, thumbnailUrl: true } },
     },
   },
   payments: { select: { provider: true }, take: 1 },
@@ -121,7 +137,15 @@ export const dependenciasReales: DependenciasPedidos = {
     return actualizado as unknown as PedidoBase;
   },
 
-  crear: ({ userId, metodoPago, estadoPago, subtotal, descuento, total, lineas }) =>
+  buscarCliente: async (userId) => {
+    const usuario = await prisma.user.findUnique({
+      where: { userId },
+      select: { name: true, lastname: true, email: true },
+    });
+    return usuario ? { nombre: `${usuario.name} ${usuario.lastname}`.trim(), correo: usuario.email } : null;
+  },
+
+  crear: ({ userId, metodoPago, estadoPago, subtotal, descuento, total, lineas, comprobante }) =>
     prisma.order.create({
       data: {
         userId,
@@ -129,6 +153,9 @@ export const dependenciasReales: DependenciasPedidos = {
         discount: descuento,
         total,
         paymentStatus: estadoPago,
+        receiptType: comprobante.tipo,
+        taxId: comprobante.ruc ?? null,
+        businessName: comprobante.razonSocial ?? null,
         items: {
           create: lineas.map((linea) => ({
             itemType: linea.tipo === 'producto' ? 'product' : 'course',
@@ -199,9 +226,11 @@ export const aPedidoPublico = (pedido: PedidoBase): PedidoPublico => ({
   descuento: aNumero(pedido.discount),
   total: aNumero(pedido.total),
   createdAt: pedido.createdAt.toISOString(),
+  comprobante: { tipo: pedido.receiptType, ruc: pedido.taxId, razonSocial: pedido.businessName },
   items: pedido.items.map((linea) => ({
     tipo: linea.itemType === 'product' ? 'producto' : 'curso',
     nombre: linea.product?.name ?? linea.course?.name ?? 'Articulo retirado',
+    imagen: linea.product?.images?.[0]?.imageUrl ?? linea.course?.thumbnailUrl ?? null,
     cantidad: linea.quantity,
     precio: aNumero(linea.price),
     total: redondear(aNumero(linea.price) * linea.quantity),
@@ -216,7 +245,10 @@ export const aPedidoPublico = (pedido: PedidoBase): PedidoPublico => ({
  */
 const ESTADO_INICIAL = 'pendiente';
 
-export const crearServicioPedidos = (deps: DependenciasPedidos) => ({
+export const crearServicioPedidos = (
+  deps: DependenciasPedidos,
+  aviso: AvisoPedido = crearAvisoPedidos(correo, env.CORREO.avisos, env.SITIO_URL, TELEFONO_CONTACTO)
+) => ({
   async crear(datos: PedidoInput, userId: number): Promise<PedidoPublico> {
     if (!userId) throw new AppError('Inicia sesion para completar la compra', 401);
 
@@ -271,9 +303,20 @@ export const crearServicioPedidos = (deps: DependenciasPedidos) => ({
       descuento: redondear(descuento),
       total: redondear(subtotal - descuento),
       lineas,
+      comprobante: datos.comprobante,
     });
 
-    return aPedidoPublico(pedido);
+    const publico = aPedidoPublico(pedido);
+
+    // La constancia va aparte: si el correo falla, el pedido ya esta guardado
+    try {
+      const cliente = await deps.buscarCliente(userId);
+      if (cliente) await aviso.nuevo(publico, cliente);
+    } catch (fallo) {
+      console.error(`[pedidos] ${publico.codigo} guardado, pero fallo el aviso`, fallo);
+    }
+
+    return publico;
   },
 
   async listarMios(userId: number, consulta: MisPedidosQuery): Promise<Listado<PedidoPublico>> {

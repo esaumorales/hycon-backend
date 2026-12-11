@@ -61,6 +61,8 @@ export interface DependenciasAuth {
     passwordHash: string;
     phone?: string;
     roleId: number;
+    consentAcceptedAt: Date;
+    consentVersion: string;
   }): Promise<UsuarioConRol>;
   actualizarPerfil(userId: number, datos: PerfilInput): Promise<UsuarioConRol>;
   cambiarPassword(userId: number, passwordHash: string): Promise<void>;
@@ -282,6 +284,9 @@ export const crearServicioAuth = (deps: DependenciasAuth, politica: PoliticaAcce
         passwordHash: await deps.hashear(datos.password),
         phone: datos.phone,
         roleId: rol.roleId,
+        // Prueba del consentimiento: cuando acepto y que texto
+        consentAcceptedAt: deps.ahora(),
+        consentVersion: datos.consentVersion,
       });
 
       await registrar({ type: 'REGISTRO', userId: usuario.userId, email: usuario.email, ...contexto });

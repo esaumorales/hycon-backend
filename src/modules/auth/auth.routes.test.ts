@@ -115,10 +115,24 @@ describe('POST /api/v1/auth/register', () => {
       lastname: 'Quispe',
       email: 'ana@hycon.com',
       password: 'Cliente2026',
+      consentVersion: 'v1',
     });
 
     expect(respuesta.status).toBe(422);
     expect(respuesta.body.error).toMatch(/^password:/);
+    expect(authService.registrar).not.toHaveBeenCalled();
+  });
+
+  it('no deja crear la cuenta sin la autorizacion de datos personales', async () => {
+    const respuesta = await request(app).post('/api/v1/auth/register').send({
+      name: 'Ana',
+      lastname: 'Quispe',
+      email: 'ana@hycon.com',
+      password: 'cafe con leche y pan',
+    });
+
+    expect(respuesta.status).toBe(422);
+    expect(respuesta.body.error).toMatch(/consentVersion/);
     expect(authService.registrar).not.toHaveBeenCalled();
   });
 });
