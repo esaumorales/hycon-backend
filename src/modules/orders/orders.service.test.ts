@@ -54,7 +54,7 @@ const pedidoEnBase = (datos: PedidoNuevo): PedidoBase => ({
     quantity: linea.cantidad,
     price: { toString: () => linea.precio.toFixed(2) },
     product: linea.productId ? { name: 'Caja de carton' } : null,
-    course: linea.courseId ? { name: 'Logistica de ultima milla' } : null,
+    course: linea.courseId ? { courseId: linea.courseId, name: 'Logistica de ultima milla', thumbnailUrl: null } : null,
   })),
   payments: [{ provider: datos.metodoPago }],
 });
@@ -65,6 +65,7 @@ const crearDeps = (cambios: Partial<DependenciasPedidos> = {}): DependenciasPedi
   crear: vi.fn().mockImplementation(async (datos: PedidoNuevo) => pedidoEnBase(datos)),
   buscarCliente: vi.fn().mockResolvedValue({ nombre: 'Ana Quispe', correo: 'ana@empresa.com' }),
   listarDelUsuario: vi.fn().mockResolvedValue({ filas: [], total: 0 }),
+  avanceDeCursos: vi.fn().mockResolvedValue(new Map()),
   marcarCobro: vi.fn().mockResolvedValue({ uuid: 'p-1', paymentStatus: 'pagado', subtotal: 10, discount: 0, total: 10, receiptType: 'boleta', taxId: null, businessName: null, createdAt: new Date('2026-11-29T00:00:00.000Z'), items: [], payments: [] }),
   ...cambios,
 });
@@ -439,5 +440,95 @@ describe('constancia del pedido', () => {
       ruc: '20601234567',
       razonSocial: 'Minera del Sur SAC',
     });
+  });
+});
+
+describe('devolucion de los cursos comprados', () => {
+  const consulta = { pagina: 1, porPagina: 10 } as MisPedidosQuery;
+
+  const compraDeCurso = (compradoEl: Date): PedidoBase => ({
+    ...pedidoEnBase({
+      userId: 7,
+      subtotal: 199,
+      descuento: 0,
+      total: 199,
+      estadoPago: 'pagado',
+      metodoPago: 'whatsapp',
+      comprobante: { tipo: 'boleta' },
+      lineas: [{ tipo: 'curso', courseId: 31, cantidad: 1, precio: 199 }],
+    } as PedidoNuevo),
+    createdAt: compradoEl,
+  });
+
+  const listar = async (
+    compradoEl: Date,
+    avance: { leccionesVistas: number; certificadoEmitido: boolean }
+  ) => {
+    const deps = crearDeps({
+      listarDelUsuario: vi.fn().mockResolvedValue({ filas: [compraDeCurso(compradoEl)], total: 1 }),
+      avanceDeCursos: vi.fn().mockResolvedValue(new Map([[31, avance]])),
+    });
+    const listado = await crearServicioPedidos(deps).listarMios(7, consulta);
+    return { linea: listado.elementos[0].items[0], deps };
+  };
+
+  const haceDias = (dias: number) => new Date(Date.now() - dias * 86_400_000);
+
+  it('dice que el curso recien comprado y sin empezar si se puede devolver', async () => {
+    const { linea } = await listar(haceDias(1), { leccionesVistas: 0, certificadoEmitido: false });
+
+    expect(linea.devolucion?.devolvible).toBe(true);
+    expect(linea.devolucion?.explicacion).toContain('6 días más');
+  });
+
+  it('lo cierra en cuanto el cliente vio una parte', async () => {
+    const { linea } = await listar(haceDias(1), { leccionesVistas: 1, certificadoEmitido: false });
+
+    expect(linea.devolucion?.devolvible).toBe(false);
+    expect(linea.devolucion?.motivo).toBe('contenido visto');
+  });
+
+  it('lo cierra tambien cuando ya emitio el certificado', async () => {
+    const { linea } = await listar(haceDias(2), { leccionesVistas: 0, certificadoEmitido: true });
+
+    expect(linea.devolucion?.motivo).toBe('certificado emitido');
+  });
+
+  it('lo cierra al pasar el plazo publicado', async () => {
+    const { linea } = await listar(haceDias(30), { leccionesVistas: 0, certificadoEmitido: false });
+
+    expect(linea.devolucion?.motivo).toBe('plazo vencido');
+  });
+
+  it('solo pregunta por el avance de los cursos que hay en el historial', async () => {
+    const { deps } = await listar(haceDias(1), { leccionesVistas: 0, certificadoEmitido: false });
+
+    expect(deps.avanceDeCursos).toHaveBeenCalledWith(7, [31]);
+  });
+
+  it('no consulta el avance si el historial no tiene ningun curso', async () => {
+    const deps = crearDeps({
+      listarDelUsuario: vi.fn().mockResolvedValue({
+        filas: [
+          pedidoEnBase({
+            userId: 7,
+            subtotal: 12.9,
+            descuento: 0,
+            total: 12.9,
+            estadoPago: 'pendiente',
+            metodoPago: 'whatsapp',
+            comprobante: { tipo: 'boleta' },
+            lineas: [{ tipo: 'producto', productId: 3, cantidad: 1, precio: 12.9 }],
+          } as PedidoNuevo),
+        ],
+        total: 1,
+      }),
+    });
+
+    const listado = await crearServicioPedidos(deps).listarMios(7, consulta);
+
+    expect(deps.avanceDeCursos).not.toHaveBeenCalled();
+    // Un producto no tiene regla de devolucion por avance: no se le inventa una
+    expect(listado.elementos[0].items[0].devolucion).toBeNull();
   });
 });

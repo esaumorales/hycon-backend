@@ -37,7 +37,7 @@ export interface LineaBase {
   quantity: number;
   price: DecimalCompatible;
   product: { name: string; images: { imageUrl: string }[] } | null;
-  course: { name: string; thumbnailUrl: string | null } | null;
+  course: { courseId: number; name: string; thumbnailUrl: string | null } | null;
 }
 
 export interface PedidoBase {
@@ -55,6 +55,13 @@ export interface PedidoBase {
 }
 
 // Forma que se expone por la API
+/** Si la linea admite devolucion. Solo los cursos la traen; los productos, null */
+export interface DevolucionDeLinea {
+  devolvible: boolean;
+  motivo: string | null;
+  explicacion: string;
+}
+
 export interface LineaPublica {
   tipo: string;
   nombre: string;
@@ -62,6 +69,7 @@ export interface LineaPublica {
   cantidad: number;
   precio: number;
   total: number;
+  devolucion: DevolucionDeLinea | null;
 }
 
 export interface PedidoPublico {

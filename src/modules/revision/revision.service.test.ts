@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   CORREO_REVISION_POR_DEFECTO,
   crearPreparacionRevision,
+  esColisionDeUnicidad,
   generarClave,
   type DependenciasRevision,
 } from './revision.service';
@@ -188,5 +189,48 @@ describe('preparar la cuenta de revision', () => {
 
     expect(claves.size).toBe(50);
     expect(generarClave()).toMatch(/^Revision-[\w-]{8}$/);
+  });
+});
+
+describe('dos corridas a la vez', () => {
+  it('reconoce la colision de unicidad por su codigo y no otra cosa', () => {
+    expect(esColisionDeUnicidad({ code: 'P2002' })).toBe(true);
+    expect(esColisionDeUnicidad({ code: 'P2025' })).toBe(false);
+    expect(esColisionDeUnicidad(new Error('sin codigo'))).toBe(false);
+    expect(esColisionDeUnicidad(null)).toBe(false);
+  });
+
+  it('si la otra corrida se adelanto, recoge su pedido en vez de crear otro', async () => {
+    const almacen = crearAlmacen();
+    // La base freno la insercion: es lo que hace el indice parcial de payments
+    almacen.deps.crearPedidoPagado = async () => null;
+    almacen.deps.pedidoPagadoDe = async () => ({ uuid: 'pedido-de-la-otra-corrida' });
+
+    const resultado = await crearPreparacionRevision(almacen.deps).ejecutar();
+
+    expect(resultado.pedido).toBe('pedido-de-la-otra-corrida');
+    expect(resultado.pedidoCreado).toBe(false);
+    expect(almacen.pedidos).toHaveLength(0);
+  });
+
+  it('avisa si la base lo freno y despues no aparece por ningun lado', async () => {
+    const almacen = crearAlmacen();
+    almacen.deps.crearPedidoPagado = async () => null;
+    almacen.deps.pedidoPagadoDe = async () => null;
+
+    await expect(crearPreparacionRevision(almacen.deps).ejecutar()).rejects.toThrow(
+      /no se pudo crear ni encontrar/
+    );
+  });
+
+  it('la clave se repone igual aunque el pedido lo haya creado la otra corrida', async () => {
+    const almacen = crearAlmacen();
+    almacen.deps.crearPedidoPagado = async () => null;
+    almacen.deps.pedidoPagadoDe = async () => ({ uuid: 'pedido-de-la-otra-corrida' });
+
+    const resultado = await crearPreparacionRevision(almacen.deps).ejecutar();
+
+    expect(resultado.clave).toMatch(/^Revision-/);
+    expect(almacen.usuarios).toHaveLength(1);
   });
 });

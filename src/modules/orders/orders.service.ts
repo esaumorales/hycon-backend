@@ -6,6 +6,7 @@ import { crearAvisoPedidos, type AvisoPedido } from './orders.correo';
 // El numero que se le da al cliente para coordinar; el mismo que sale en la web
 const TELEFONO_CONTACTO = '987 704 197';
 import { listarConTotal } from '../../core/database/consultas';
+import { estadoDeDevolucion, explicarDevolucion } from '../devoluciones/devoluciones.regla';
 import { AppError } from '../../core/errors/AppError';
 import { aPaginacion } from '../catalog/catalog.mapper';
 import type { Listado } from '../catalog/catalog.service';
@@ -33,6 +34,11 @@ export interface DependenciasPedidos {
   crear(datos: PedidoNuevo): Promise<PedidoBase>;
   buscarCliente(userId: number): Promise<{ nombre: string; correo: string } | null>;
   listarDelUsuario(userId: number, consulta: ConsultaPedidos): Promise<PaginaDe<PedidoBase>>;
+  /** Avance y certificados del usuario en los cursos que compro */
+  avanceDeCursos(
+    userId: number,
+    courseIds: number[]
+  ): Promise<Map<number, { leccionesVistas: number; certificadoEmitido: boolean }>>;
   // Marca el cobro de un pedido. Devuelve null si ese pedido no existe.
   marcarCobro(uuid: string, datos: MarcaDeCobro): Promise<PedidoBase | null>;
 }
@@ -70,7 +76,7 @@ const seleccionPedido = {
           images: { select: { imageUrl: true }, orderBy: { isThumbnail: 'desc' }, take: 1 },
         },
       },
-      course: { select: { name: true, thumbnailUrl: true } },
+      course: { select: { courseId: true, name: true, thumbnailUrl: true } },
     },
   },
   payments: { select: { provider: true }, take: 1 },
@@ -171,6 +177,42 @@ export const dependenciasReales: DependenciasPedidos = {
       select: seleccionPedido,
     }),
 
+  async avanceDeCursos(userId, courseIds) {
+    const [vistas, certificados] = await Promise.all([
+      prisma.lessonProgress.groupBy({
+        by: ['lessonId'],
+        where: { userId, lesson: { courseId: { in: courseIds } } },
+        _count: { lessonId: true },
+      }),
+      prisma.certificate.findMany({
+        where: { userId, courseId: { in: courseIds } },
+        select: { courseId: true },
+      }),
+    ]);
+
+    // groupBy devuelve lecciones, no cursos: hace falta saber de que curso es cada una
+    const lecciones = await prisma.lesson.findMany({
+      where: { lessonId: { in: vistas.map((fila) => fila.lessonId) } },
+      select: { lessonId: true, courseId: true },
+    });
+    const cursoDeLaLeccion = new Map(lecciones.map((leccion) => [leccion.lessonId, leccion.courseId]));
+
+    const avance = new Map(
+      courseIds.map((courseId) => [courseId, { leccionesVistas: 0, certificadoEmitido: false }])
+    );
+    for (const fila of vistas) {
+      const courseId = cursoDeLaLeccion.get(fila.lessonId);
+      const suyo = courseId === undefined ? undefined : avance.get(courseId);
+      if (suyo) suyo.leccionesVistas += 1;
+    }
+    for (const { courseId } of certificados) {
+      const suyo = avance.get(courseId);
+      if (suyo) suyo.certificadoEmitido = true;
+    }
+
+    return avance;
+  },
+
   listarDelUsuario: (userId, { saltar, tomar, buscar, estado, orden, desde, hasta }) => {
     const where = {
       userId,
@@ -234,7 +276,38 @@ export const aPedidoPublico = (pedido: PedidoBase): PedidoPublico => ({
     cantidad: linea.quantity,
     precio: aNumero(linea.price),
     total: redondear(aNumero(linea.price) * linea.quantity),
+    devolucion: null,
   })),
+});
+
+/**
+ * Le dice a cada linea de curso si todavia admite devolucion. Va aparte de
+ * aPedidoPublico porque necesita consultar el avance y los certificados, y la
+ * conversion a forma publica no toca la base.
+ */
+export const conDevoluciones = (
+  pedido: PedidoPublico,
+  base: PedidoBase,
+  avance: Map<number, { leccionesVistas: number; certificadoEmitido: boolean }>,
+  ahora: Date
+): PedidoPublico => ({
+  ...pedido,
+  items: pedido.items.map((linea, indice) => {
+    const curso = base.items[indice]?.course;
+    if (!curso) return linea;
+
+    const suyo = avance.get(curso.courseId) ?? { leccionesVistas: 0, certificadoEmitido: false };
+    const estado = estadoDeDevolucion({ compradoEl: base.createdAt, ...suyo }, ahora);
+
+    return {
+      ...linea,
+      devolucion: {
+        devolvible: estado.devolvible,
+        motivo: estado.motivo,
+        explicacion: explicarDevolucion(estado),
+      },
+    };
+  }),
 });
 
 /**
@@ -326,8 +399,14 @@ export const crearServicioPedidos = (
       saltar: (pagina - 1) * porPagina,
       tomar: porPagina,
     });
+    // Si una compra de curso admite devolucion lo decide la regla publicada,
+    // no una persona mirando el historial
+    const cursos = [...new Set(filas.flatMap((fila) => fila.items.map((linea) => linea.course?.courseId).filter((id): id is number => typeof id === 'number')))];
+    const avance = cursos.length > 0 ? await deps.avanceDeCursos(userId, cursos) : new Map();
+    const ahora = new Date();
+
     return {
-      elementos: filas.map(aPedidoPublico),
+      elementos: filas.map((fila) => conDevoluciones(aPedidoPublico(fila), fila, avance, ahora)),
       paginacion: aPaginacion(pagina, porPagina, total),
     };
   },

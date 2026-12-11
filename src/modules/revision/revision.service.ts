@@ -37,12 +37,13 @@ export interface DependenciasRevision {
   guardarUsuario(correo: string, passwordHash: string): Promise<{ userId: number; email: string }>;
   pedidoPagadoDe(userId: number): Promise<{ uuid: string } | null>;
   articulosConImagen(): Promise<{ curso: ArticuloCurso | null; producto: ArticuloProducto } | null>;
+  /** Devuelve null si otra corrida simultanea se adelanto y ya lo creo */
   crearPedidoPagado(datos: {
     userId: number;
     curso: ArticuloCurso | null;
     producto: ArticuloProducto;
     total: number;
-  }): Promise<{ uuid: string }>;
+  }): Promise<{ uuid: string } | null>;
   retirarRelleno(nombres: string[]): Promise<number>;
 }
 
@@ -92,6 +93,22 @@ export const crearPreparacionRevision = (
     const total = Number(producto.price) + (curso ? Number(curso.price) : 0);
     const pedido = await deps.crearPedidoPagado({ userId: usuario.userId, curso, producto, total });
 
+    // Dos corridas a la vez: la base deja pasar una sola y aqui se recoge la
+    // que gano, en vez de dejar dos pedidos pagados para la misma cuenta
+    if (!pedido) {
+      const existente = await deps.pedidoPagadoDe(usuario.userId);
+      if (!existente) throw new Error('El pedido de revision no se pudo crear ni encontrar');
+
+      return {
+        correo: usuario.email,
+        clave,
+        pedido: existente.uuid,
+        pedidoCreado: false,
+        compra: null,
+        retirados,
+      };
+    }
+
     return {
       correo: usuario.email,
       clave,
@@ -102,6 +119,55 @@ export const crearPreparacionRevision = (
     };
   },
 });
+
+
+/** Prisma marca con P2002 la violacion de un indice unico */
+export const esColisionDeUnicidad = (fallo: unknown): boolean =>
+  typeof fallo === 'object' && fallo !== null && (fallo as { code?: string }).code === 'P2002';
+
+// El acceso al curso sale del pedido pagado, no de la tabla de matriculas:
+// nadie la lee. Crear una fila ahi solo anadiria ruido
+const crearPedidoEnTransaccion = ({
+  userId,
+  curso,
+  producto,
+  total,
+}: {
+  userId: number;
+  curso: ArticuloCurso | null;
+  producto: ArticuloProducto;
+  total: number;
+}) =>
+  prisma.$transaction(async (tx) => {
+    const pedido = await tx.order.create({
+      data: {
+        userId,
+        subtotal: total,
+        discount: 0,
+        total,
+        paymentStatus: 'pagado',
+        items: {
+          create: [
+            ...(curso
+              ? [{ itemType: 'course', courseId: curso.courseId, quantity: 1, price: curso.price as never }]
+              : []),
+            { itemType: 'product', productId: producto.productId, quantity: 1, price: producto.price as never },
+          ],
+        },
+        payments: {
+          create: {
+            provider: 'revision',
+            transactionId: 'cuenta-de-revision',
+            amount: total,
+            status: 'pagado',
+          },
+        },
+      },
+      select: { uuid: true },
+    });
+
+    return { uuid: pedido.uuid };
+  });
 
 export const dependenciasReales: DependenciasRevision = {
   hashear: (clave) => bcrypt.hash(clave, RONDAS_BCRYPT),
@@ -152,39 +218,15 @@ export const dependenciasReales: DependenciasRevision = {
     return producto ? { curso, producto } : null;
   },
 
-  // El acceso al curso sale del pedido pagado, no de la tabla de matriculas:
-  // nadie la lee. Crear una fila ahi solo anadiria ruido
-  crearPedidoPagado: ({ userId, curso, producto, total }) =>
-    prisma.$transaction(async (tx) => {
-      const pedido = await tx.order.create({
-        data: {
-          userId,
-          subtotal: total,
-          discount: 0,
-          total,
-          paymentStatus: 'pagado',
-          items: {
-            create: [
-              ...(curso
-                ? [{ itemType: 'course', courseId: curso.courseId, quantity: 1, price: curso.price as never }]
-                : []),
-              { itemType: 'product', productId: producto.productId, quantity: 1, price: producto.price as never },
-            ],
-          },
-          payments: {
-            create: {
-              provider: 'revision',
-              transactionId: 'cuenta-de-revision',
-              amount: total,
-              status: 'pagado',
-            },
-          },
-        },
-        select: { uuid: true },
-      });
-
-      return { uuid: pedido.uuid };
-    }),
+  async crearPedidoPagado({ userId, curso, producto, total }) {
+    try {
+      return await crearPedidoEnTransaccion({ userId, curso, producto, total });
+    } catch (fallo) {
+      // P2002: el indice parcial de payments freno una corrida simultanea
+      if (esColisionDeUnicidad(fallo)) return null;
+      throw fallo;
+    }
+  },
 
   async retirarRelleno(nombres) {
     const { count } = await prisma.product.updateMany({
