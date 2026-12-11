@@ -1,4 +1,5 @@
 import { prisma } from '../src/core/database/prisma';
+import { destinoActual } from '../src/core/database/destino';
 import { preparacionRevision } from '../src/modules/revision/revision.service';
 
 /**

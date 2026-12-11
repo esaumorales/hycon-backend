@@ -1,10 +1,13 @@
 import { prisma } from '../src/core/database/prisma';
+import { destinoActual } from '../src/core/database/destino';
 import { catalogoReal } from '../src/modules/catalogo/catalogo.service';
 
 /**
  * Convierte el catalogo de demostracion en uno real. Se corre a mano al
  * desplegar; la logica y sus pruebas viven en src/modules/catalogo.
  */
+console.log(`Base de datos: ${destinoActual()}\n`);
+
 catalogoReal()
   .then((resumen) => {
     console.log(`Productos actualizados: ${resumen.productosActualizados}`);
